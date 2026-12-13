@@ -1,0 +1,26 @@
+// CPU hogs at priority 10 against the control loop at priority 50, then drop the loop to priority 10.
+import { open, text, sleep, check, done } from "./lib.mjs";
+const { b, p, errors } = await open(540, 675);
+await p.click("#btnHog"); await sleep(4000);
+check("hog button shows ON", /ON/.test(await text(p, "#btnHog")), await text(p, "#btnHog"));
+check("pill shows HOGS ON", /HOGS ON/.test(await text(p, "#pill")), await text(p, "#pill"));
+const pct = await p.evaluate(() => last.cpu.hog_pct.map(Math.round));
+check("hogs really burn CPU in QNX", pct.every((x) => x > 50), JSON.stringify(pct));
+await sleep(1500);
+const lateA = await p.evaluate(() => last.ctl.late);
+await sleep(3000);
+const lateB = await p.evaluate(() => last.ctl.late);
+check("prio 50: loop stays on time next to the hogs (few late ticks)", lateB - lateA < 25, `${lateB - lateA} late in 3 s`);
+await p.screenshot({ path: "shots/hogs-prio50.png" });
+await p.click("#btnPrio"); await sleep(5000);
+check("loop priority dropped to 10", await p.evaluate(() => last.cpu.ctl_prio === 10), await text(p, "#cpu"));
+const lateC = await p.evaluate(() => last.ctl.late); await sleep(3000);
+const lateD = await p.evaluate(() => last.ctl.late);
+check("prio 10: loop falls apart (hundreds of late ticks)", lateD - lateC > 100, `${lateD - lateC} late in 3 s`);
+await p.screenshot({ path: "shots/hogs-prio10.png" });
+await p.click("#btnPrio"); await sleep(2000);
+check("priority restored to 50", await p.evaluate(() => last.cpu.ctl_prio === 50));
+await p.click("#btnHog"); await sleep(2500);
+check("hogs off again", await p.evaluate(() => last.cpu.hogs === 0) && /off/.test(await text(p, "#btnHog")));
+check("no page errors", errors.length === 0, errors.join("; "));
+await done(b);

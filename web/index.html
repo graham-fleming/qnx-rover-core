@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rover Core · QNX 8.0</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+  /* Mobile-first: one centred column, built to be screen-recorded at 1:1 (600x600) or 4:5 (540x675) for the X timeline. */
+  :root { --bg:#0d1014; --panel:#14181e; --line:#262c35; --text:#e8edf2; --dim:#7d8794; --ok:#3ecf6e; --bad:#ef4b43; --warn:#f0a030; --blue:#4aa3ff;
+          --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display:flex; justify-content:center; overflow-x:hidden; }
+  #app { width:100%; max-width:600px; height:100dvh; min-height:600px; display:flex; flex-direction:column; gap:8px; padding:10px 12px 10px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+  h2 { margin:0; font-size:10.5px; font-weight:600; letter-spacing:.09em; text-transform:uppercase; color:var(--dim); }
+
+  /* top bar */
+  #top { display:flex; align-items:center; gap:8px; min-height:28px; }
+  #top h1 { margin:0; font-size:15px; font-weight:650; letter-spacing:.01em; }
+  #top h1 span { color:var(--dim); font-weight:500; }
+  #dot { width:9px; height:9px; border-radius:50%; background:var(--bad); flex:none; }
+  #dot.up { background:var(--ok); }
+  #pill { padding:4px 11px; border-radius:999px; font:700 12px var(--mono); letter-spacing:.04em; border:1px solid var(--line); color:var(--dim); white-space:nowrap; }
+  #pill.online { color:var(--ok); border-color:#245c30; }
+  #pill.recovered { color:#0d1014; background:var(--ok); border-color:var(--ok); }
+  #pill.hogs { color:var(--warn); border-color:#6b4710; }
+  #pill.down { color:#fff; background:var(--bad); border-color:var(--bad); }
+  #pill.off { color:var(--bad); border-color:#6b1d19; }
+
+  /* rover stage */
+  #stage { position:relative; flex:1 1 auto; min-height:150px; overflow:hidden; transition:border-color .25s, box-shadow .25s; }
+  #stage.dead { border-color:var(--bad); box-shadow:inset 0 0 0 1px var(--bad), inset 0 0 40px rgba(239,75,67,.22); }
+  #stage.back { border-color:var(--ok); box-shadow:inset 0 0 0 1px var(--ok), inset 0 0 40px rgba(62,207,110,.16); }
+  #rover { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  #stageMsg { position:absolute; left:0; right:0; top:7px; text-align:center; font:600 11.5px var(--mono); color:var(--dim); pointer-events:none; opacity:0; transition:opacity .25s; }
+  #stageMsg.show { opacity:1; }
+  #stage.dead #stageMsg { color:#ffb3ad; } #stage.back #stageMsg { color:#8be6a5; }
+
+  /* actions */
+  #actions { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  button { font:inherit; color:var(--text); background:#1b2027; border:1px solid var(--line); border-radius:9px; min-height:46px; padding:5px 6px; cursor:pointer; touch-action:manipulation; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px; }
+  button:hover { border-color:#3a424e; }
+  button b { font-size:13px; font-weight:650; }
+  button small { font:600 10.5px var(--mono); color:var(--dim); }
+  button kbd { font:600 10px var(--mono); border:1px solid #3a424e; border-radius:4px; padding:0 4px; margin-right:4px; color:var(--text); }
+  #btnKill { border-color:#6b1d19; } #btnKill b { color:#ff8b84; }
+  #btnKill.pending { background:var(--bad); border-color:var(--bad); } #btnKill.pending b, #btnKill.pending small { color:#fff; }
+  #btnHog.on { background:#3a2606; border-color:var(--warn); } #btnHog.on b { color:var(--warn); }
+  #btnPrio.low { background:#3a1311; border-color:var(--bad); } #btnPrio.low b { color:#ff8b84; }
+  #hint { text-align:center; color:var(--dim); font-size:11px; margin-top:-2px; }
+  #hint kbd { font:600 10px var(--mono); border:1px solid var(--line); border-radius:4px; padding:0 4px; color:var(--text); }
+  #pad { display:none; grid-template-columns:repeat(5, 1fr); gap:6px; }
+  #pad button { min-height:40px; font-size:16px; }
+  @media (pointer: coarse) { #pad { display:grid; } #hint { display:none; } }
+
+  /* recovery cards */
+  #recov { padding:8px 10px 9px; }
+  #recov .head { display:flex; align-items:baseline; gap:8px; margin-bottom:6px; }
+  #recov .head small { margin-left:auto; color:var(--dim); font:500 10.5px var(--mono); }
+  #cards { display:grid; gap:5px; }
+  .card { display:grid; grid-template-columns:34px 112px 1fr; align-items:center; gap:6px; background:#0f1317; border:1px solid var(--line); border-radius:8px; padding:5px 9px; min-height:44px; }
+  .card .n { font:700 13px var(--mono); color:var(--dim); }
+  .card .ms { font:800 23px/1 var(--mono); color:var(--ok); letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .card .ms small { font-size:12px; font-weight:600; color:#6fae85; margin-left:2px; letter-spacing:0; }
+  .card .d { font:500 11px/1.35 var(--mono); color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card .d b { color:var(--text); font-weight:600; }
+  .card .d .okc { color:var(--ok); } .card .d .badc { color:var(--bad); }
+  /* long runs: 7-digit PIDs and 6-digit tick counts made the tick line end in "…" at 540 px, hiding the ✓ */
+  @media (min-width: 471px) and (max-width: 579px) { .card { grid-template-columns:30px 98px 1fr; gap:5px; } .card .ms { font-size:21px; } .card .d { font-size:10px; } }
+  .card.new { animation:newcard 1.6s ease-out; }
+  @keyframes newcard { from { border-color:var(--ok); background:#12281a; } to { border-color:var(--line); background:#0f1317; } }
+  @media (max-width: 470px) { .card { grid-template-columns:28px 88px 1fr; } .card .ms { font-size:20px; } .card .d { white-space:normal; font-size:10.5px; } }
+  .card:nth-child(n+4) { display:none; }
+  @media (min-height:650px) { .card:nth-child(4) { display:grid; } }
+  @media (min-height:760px) { .card:nth-child(5) { display:grid; } }
+  .empty { display:flex; align-items:center; justify-content:center; text-align:center; min-height:44px; color:var(--dim); font-size:12px; border:1px dashed var(--line); border-radius:8px; padding:6px 10px; }
+
+  /* timing */
+  #timing { padding:8px 10px 8px; }
+  #timing .head { display:flex; align-items:baseline; gap:8px; margin-bottom:4px; }
+  #timing .head small { margin-left:auto; color:var(--dim); font:500 10.5px var(--mono); }
+  #graph { width:100%; height:78px; display:block; background:#0f1317; border-radius:6px; }
+  #cpu { margin-top:5px; font:500 11px var(--mono); color:var(--dim); display:flex; flex-wrap:wrap; gap:2px 12px; font-variant-numeric:tabular-nums; }
+  #cpu b { color:var(--text); font-weight:600; }
+  #cpu .warnc { color:var(--warn); } #cpu .badc { color:var(--bad); }
+  /* demo kiosk mode: the strip is display:none unless Demo is on, so manual mode looks exactly as before */
+  #btnDemo { margin-left:auto; flex-direction:row; gap:5px; min-height:26px; padding:2px 10px; border-radius:999px; }
+  #btnDemo b { font-size:12px; } #btnDemo small { font-size:10.5px; } #btnDemo kbd { margin-right:0; }
+  #btnDemo.on { background:#12304a; border-color:var(--blue); } #btnDemo.on b { color:#8fc6ff; }
+  #demo { --dc:var(--blue); display:none; padding:5px 10px 7px; border-left:3px solid var(--dc); }
+  body.demo #demo { display:block; }
+  #demo.kill { --dc:var(--bad); } #demo.back { --dc:var(--ok); } #demo.hog { --dc:var(--warn); } #demo.low { --dc:var(--bad); }
+  #demo .row { display:flex; align-items:baseline; gap:8px; white-space:nowrap; overflow:hidden; }
+  #demoTag { font:700 10px var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--dc); flex:none; }
+  #demoStep { font:800 12px var(--mono); color:var(--dc); flex:none; }
+  #demoCap { font-size:13px; font-weight:650; overflow:hidden; text-overflow:ellipsis; }
+  #demoLive { margin-left:auto; font:600 11px var(--mono); color:var(--dim); font-variant-numeric:tabular-nums; flex:none; }
+  #demoBar { height:3px; margin-top:5px; border-radius:2px; background:#232a33; overflow:hidden; }
+  #demoBar i { display:block; height:100%; width:0; background:var(--dc); }
+  button.demoHi { box-shadow:0 0 0 2px var(--blue); }
+  #btnHog.demoHi { box-shadow:0 0 0 2px var(--warn); }
+  #btnPrio.demoHi, #btnKill.demoHi { box-shadow:0 0 0 2px var(--bad); }
+  /* demo on at short windows: give the strip's room back by hiding the key hint, a shorter graph and 3 recovery cards */
+  @media (max-height: 759px) { body.demo #hint { display:none; } body.demo #graph { height:60px; } }
+  @media (max-width: 559px) { #demoLive { display:none; } #demoCap { font-size:12.5px; } #demo .row { gap:7px; } }
+  @media (max-height: 649px) { body.demo .card:nth-child(3) { display:none; } body.demo #stage { min-height:110px; } }
+
+  #toast { position:fixed; left:50%; bottom:14px; transform:translateX(-50%); background:#2a1210; border:1px solid var(--bad); color:#ffd0cc; padding:7px 12px; border-radius:8px; font-size:12px; opacity:0; pointer-events:none; transition:opacity .2s; max-width:92vw; z-index:5; }
+  #toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <i id="dot"></i>
+    <h1>Rover Core <span>· QNX 8.0</span></h1>
+    <button id="btnDemo" title="Demo kiosk mode: loops through 5 scenarios (D, or open with ?demo=1). Any manual control stops it."><b>Demo</b><small><kbd>D</kbd></small></button>
+    <div id="pill" class="off">OFFLINE</div>
+  </div>
+
+  <div id="demo" class="panel" aria-live="polite">
+    <div class="row"><span id="demoTag">Demo</span><span id="demoStep">1/5</span><span id="demoCap"></span><span id="demoLive"></span></div>
+    <div id="demoBar"><i></i></div>
+  </div>
+
+  <div id="stage" class="panel">
+    <canvas id="rover"></canvas>
+    <div id="stageMsg"></div>
+  </div>
+
+  <div id="actions">
+    <button id="btnKill"><b>Kill Motor Service</b><small><kbd>K</kbd>kill -9</small></button>
+    <button id="btnHog"><b>CPU Hogs: off</b><small><kbd>H</kbd>2 × prio 10</small></button>
+    <button id="btnPrio"><b>Control loop: prio 50</b><small><kbd>P</kbd>50 ↔ 10</small></button>
+  </div>
+  <div id="pad">
+    <button data-k="a">◀</button><button data-k="w">▲</button><button data-k="s">▼</button><button data-k="d">▶</button><button data-k=" ">■</button>
+  </div>
+  <div id="hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive · <kbd>Space</kbd> stop · <kbd>D</kbd> demo</div>
+
+  <div id="recov" class="panel">
+    <div class="head"><h2>Recent recoveries</h2><small id="recSrc">via QNX MsgSend · rover_wd</small></div>
+    <div id="cards"></div>
+  </div>
+
+  <div id="timing" class="panel">
+    <div class="head"><h2>Control loop timing</h2><small>10 ms target · last 2.5 s</small></div>
+    <canvas id="graph"></canvas>
+    <div id="cpu"></div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SPEED = 150;                     // RPM for every wheel while a drive key is held
+
+// ---------- connection ----------
+let ws, wsUp = false, relayUp = false, last = null, lastMsgAt = 0;
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => { wsUp = true; };
+  ws.onclose = () => { wsUp = false; relayUp = false; last = null; setTimeout(connect, 1000); };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.relay) { relayUp = m.relay === "up"; if (!relayUp) last = null; return; }
+    relayUp = true; lastMsgAt = performance.now(); last = m; onTelemetry(m);
+  };
+}
+function send(line) { if (ws && ws.readyState === 1) { ws.send(line); return true; } return false; }
+let toastT; function toast(t) { $("toast").textContent = t; $("toast").classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => $("toast").classList.remove("show"), 3500); }
+
+// ---------- telemetry -> state ----------
+const wheelPhase = [0, 0, 0, 0];
+const samples = [];                    // {v: period ms, hog: bool}
+let base = null;                       // control-loop counters when this page opened, so "late" starts at 0 for each demo
+let killSentAt = 0, hogPending = 0, lastSeq = null, deadUntil = 0, backUntil = 0, recoveredMs = null, recoveredAt = 0;
+function onTelemetry(m) {
+  const hog = m.cpu && m.cpu.hogs > 0;
+  for (const v of m.ctl.periods) { samples.push({ v, hog }); }
+  while (samples.length > 256) samples.shift();
+  if (hogPending) { hogPending = 0; $("btnHog").style.opacity = ""; }
+
+  // new recovery from rover_wd (it answered over QNX messages)
+  const rec = m.recoveries || [];
+  if (rec.length) {
+    const newest = rec[0].seq;
+    if (lastSeq !== null && newest > lastSeq) onRecovery(rec[0]);
+    lastSeq = newest;
+  } else if (lastSeq === null) lastSeq = 0;
+  renderCards(rec, m.hist_up);
+  renderCpu(m);
+}
+function onRecovery(r) {
+  const now = performance.now();
+  deadUntil = killSentAt ? Math.max(killSentAt + 700, now + 200) : now + 400;   // the real outage is ~15 ms: hold the red flash so it can be seen
+  backUntil = deadUntil + 1600;
+  recoveredMs = r.total_ms; recoveredAt = now;
+  killSentAt = 0; $("btnKill").classList.remove("pending");
+  newSeq = r.seq;
+}
+let newSeq = 0, shownSeq = new Set(), cardsKey = "";
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+const ms1 = (v) => (v < 100 ? v.toFixed(1) : v.toFixed(0));
+function renderCards(rec, up) {
+  const key = JSON.stringify(rec.map((r) => r.seq)) + up;
+  if (key === cardsKey) return;
+  cardsKey = key;
+  $("recSrc").textContent = up ? "via QNX MsgSend · rover_wd" : "waiting for rover_wd…";
+  if (!rec.length) { $("cards").innerHTML = `<div class="empty">${up ? "Press <b>&nbsp;K&nbsp;</b> or Kill Motor Service to test crash recovery" : "rover_wd history service not reachable"}</div>`; return; }
+  $("cards").innerHTML = rec.slice(0, 5).map((r, i) => {
+    const fresh = i === 0 && r.seq === newSeq && !shownSeq.has(r.seq);
+    shownSeq.add(r.seq);
+    const detect = r.detect_ms >= 0 ? `detect <b>${ms1(r.detect_ms)}</b> · ` : "";
+    const sig = r.signal ? "" : " (exit)";
+    return `<div class="card${fresh ? " new" : ""}"><span class="n">#${r.seq}</span>
+      <span class="ms">${ms1(r.total_ms)}<small>ms</small></span>
+      <span class="d">${detect}respawn <b>${ms1(r.spawn_ms)}</b> ms${sig}<br>PID ${r.old_pid} → <b>${r.new_pid}</b> · ticks ${fmt(r.ticks_before)} → ${fmt(r.ticks_after)} <span class="${r.preserved ? "okc" : "badc"}">${r.preserved ? "✓" : "RESET"}</span></span></div>`;
+  }).join("");
+}
+function renderCpu(m) {
+  if (!base || m.ctl.ticks < base.ticks) base = { ticks: m.ctl.ticks, late: m.ctl.late };   // (rover_ctl restarted: start over)
+  const late = m.ctl.late - base.late, ticks = m.ctl.ticks - base.ticks;
+  const c = m.cpu, low = c.ctl_prio <= c.hog_prio, hogs = c.hogs > 0;
+  const hogTxt = hogs ? `<span class="${low ? "badc" : "warnc"}">hogs ×${c.hogs} @ prio ${c.hog_prio} · ${c.hog_pct.slice(0, c.hogs).map((x) => Math.round(x) + "%").join(" ")}</span>` : `hogs off`;
+  $("cpu").innerHTML = `<span>ctl <b class="${low && hogs ? "badc" : ""}">prio ${c.ctl_prio}</b> · ${Math.round(c.ctl_pct)}% CPU</span><span>${hogTxt}</span><span>late <b class="${late ? "badc" : ""}">${late}</b> of ${ticks.toLocaleString("en-US")} ticks</span>`;
+  $("btnHog").classList.toggle("on", hogs);
+  $("btnHog").querySelector("b").textContent = `CPU Hogs: ${hogs ? "ON" : "off"}`;
+  $("btnPrio").classList.toggle("low", low);
+  $("btnPrio").querySelector("b").textContent = `Control loop: prio ${c.ctl_prio}`;
+}
+
+// ---------- top bar + stage state ----------
+function stageState(now) { return now < deadUntil ? "dead" : now < backUntil ? "back" : "ok"; }
+function updateChrome(now) {
+  const alive = relayUp && last && now - lastMsgAt < 2000;
+  $("dot").classList.toggle("up", !!alive);
+  const st = stageState(now);
+  $("stage").className = "panel " + (alive && st !== "ok" ? st : "");
+  let pill, cls;
+  if (!alive) { pill = wsUp ? "QNX BRIDGE DOWN" : "OFFLINE"; cls = "off"; }
+  else if (killSentAt && now - killSentAt < 3000) { pill = "MOTOR SERVICE DOWN"; cls = "down"; }
+  else if (recoveredMs !== null && now - recoveredAt < 6000) { pill = `RECOVERED ${ms1(recoveredMs)} ms`; cls = "recovered"; }
+  else if (last.cpu.hogs > 0) { pill = last.cpu.ctl_prio <= last.cpu.hog_prio ? "HOGS ON · PRIO 10" : "HOGS ON"; cls = "hogs"; }
+  else { pill = "ONLINE"; cls = "online"; }
+  $("pill").textContent = pill; $("pill").className = cls;
+  const msg = $("stageMsg");
+  if (alive && st === "dead") { msg.textContent = "motor_svc killed · watchdog restarting it"; msg.className = "show"; }
+  else if (alive && st === "back" && recoveredMs !== null) { msg.textContent = `back in ${ms1(recoveredMs)} ms · ticks kept (flash held for visibility)`; msg.className = "show"; }
+  else msg.className = "";
+  if (killSentAt && now - killSentAt > 3000) { killSentAt = 0; $("btnKill").classList.remove("pending"); toast("No restart seen after SIGKILL: is rover_wd running in the VM?"); }
+}
+
+// ---------- rover canvas ----------
+const rc = $("rover"), rx = rc.getContext("2d");
+let rW = 0, rH = 0, lastDraw = performance.now();
+function fit(cv, ctx) {
+  const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  return [r.width, r.height];
+}
+function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+function drawRover(now) {
+  const dt = Math.min(0.1, (now - lastDraw) / 1000); lastDraw = now;
+  const [W, H] = fit(rc, rx); rW = W; rH = H;
+  rx.clearRect(0, 0, W, H);
+  const st = stageState(now), alive = last && relayUp;
+  const cx = W / 2, cy = H / 2 + 6;
+  const bh = Math.min(H - 52, 128), bw = Math.min(bh * 1.05, W * 0.3);
+  const ww = bw * 0.24, wh = bh * 0.36, wx = bw / 2 + ww / 2 + 5, wy = bh * 0.27;
+  const col = st === "dead" ? "#ef4b43" : st === "back" ? "#3ecf6e" : "#2d3540";
+  // body
+  rr(rx, cx - bw / 2, cy - bh / 2, bw, bh, 12); rx.fillStyle = "#10151b"; rx.fill(); rx.lineWidth = 2; rx.strokeStyle = col; rx.stroke();
+  rx.fillStyle = "#3a424e"; rx.beginPath(); rx.moveTo(cx, cy - bh / 2 + 7); rx.lineTo(cx - 9, cy - bh / 2 + 21); rx.lineTo(cx + 9, cy - bh / 2 + 21); rx.closePath(); rx.fill();   // front
+  rx.textAlign = "center"; rx.textBaseline = "middle"; rx.font = "600 10.5px ui-monospace, Menlo, monospace";
+  rx.fillStyle = "#7d8794"; rx.fillText("motor_svc", cx, cy - 6);
+  rx.fillStyle = st === "dead" ? "#ffb3ad" : "#e8edf2"; rx.font = "700 12px ui-monospace, Menlo, monospace";
+  rx.fillText(alive ? (st === "dead" ? "restarting" : "pid " + last.svc.pid) : "no data", cx, cy + 10);
+  // wheels: fl fr rl rr
+  const pos = [[-1, -1], [1, -1], [-1, 1], [1, 1]], names = ["FL", "FR", "RL", "RR"];
+  for (let i = 0; i < 4; i++) {
+    const w = alive ? last.wheels[i] : { rpm: 0, ticks: 0 };
+    const x = cx + pos[i][0] * wx, y = cy + pos[i][1] * wy;
+    if (st !== "dead") wheelPhase[i] = (wheelPhase[i] + w.rpm / 60 * dt * 46) % 14;
+    rr(rx, x - ww / 2, y - wh / 2, ww, wh, 5); rx.fillStyle = st === "dead" ? "#5a1512" : "#0a0d11"; rx.fill();
+    rx.save(); rr(rx, x - ww / 2, y - wh / 2, ww, wh, 5); rx.clip();
+    rx.strokeStyle = st === "dead" ? "#ef4b43" : Math.abs(w.rpm) < 2 ? "#303842" : w.rpm > 0 ? "#4aa3ff" : "#f0a030"; rx.lineWidth = 3;
+    for (let k = -2; k < wh / 14 + 2; k++) { const yy = y - wh / 2 + k * 14 + wheelPhase[i]; rx.beginPath(); rx.moveTo(x - ww / 2, yy); rx.lineTo(x + ww / 2, yy); rx.stroke(); }
+    rx.restore();
+    // labels on the outer side of each wheel
+    const left = pos[i][0] < 0, lx = x + (left ? -ww / 2 - 9 : ww / 2 + 9);
+    rx.textAlign = left ? "right" : "left"; rx.textBaseline = "alphabetic";
+    rx.fillStyle = "#7d8794"; rx.font = "600 11px system-ui, sans-serif"; rx.fillText(names[i], lx, y - 8);
+    rx.fillStyle = "#e8edf2"; rx.font = "700 15px ui-monospace, Menlo, monospace"; rx.fillText(Math.round(w.rpm) + " rpm", lx, y + 8);
+    rx.fillStyle = "#7d8794"; rx.font = "500 11px ui-monospace, Menlo, monospace"; rx.fillText(fmt(w.ticks) + " ticks", lx, y + 22);
+  }
+}
+
+// ---------- timing graph ----------
+const gc = $("graph"), gx = gc.getContext("2d");
+function drawGraph() {
+  const [W, H] = fit(gc, gx), YMAX = 30, y = (v) => H - 3 - (Math.min(v, YMAX) / YMAX) * (H - 8);
+  gx.clearRect(0, 0, W, H);
+  const n = 256, dx = (W - 38) / (n - 1), x0 = W - 4 - (samples.length - 1) * dx;
+  // hog band
+  gx.fillStyle = "rgba(240,160,48,.14)";
+  let s = -1;
+  for (let i = 0; i <= samples.length; i++) {
+    const h = i < samples.length && samples[i].hog;
+    if (h && s < 0) s = i; else if (!h && s >= 0) { gx.fillRect(x0 + s * dx, 0, (i - s) * dx, H); s = -1; }
+  }
+  // target line
+  gx.strokeStyle = "#3a424e"; gx.setLineDash([4, 4]); gx.lineWidth = 1; gx.beginPath(); gx.moveTo(0, y(10)); gx.lineTo(W, y(10)); gx.stroke(); gx.setLineDash([]);
+  gx.fillStyle = "#7d8794"; gx.font = "500 10px ui-monospace, Menlo, monospace"; gx.textAlign = "left"; gx.fillText("10", 3, y(10) - 3); gx.fillText("30", 3, 10);
+  // line + late points
+  gx.strokeStyle = "#4aa3ff"; gx.lineWidth = 1.4; gx.beginPath();
+  samples.forEach((p, i) => { const px = x0 + i * dx; i ? gx.lineTo(px, y(p.v)) : gx.moveTo(px, y(p.v)); }); gx.stroke();
+  gx.fillStyle = "#ef4b43";
+  samples.forEach((p, i) => { if (p.v > 10.5) { gx.beginPath(); gx.arc(x0 + i * dx, y(p.v), 2.2, 0, 7); gx.fill(); } });
+}
+
+// ---------- frame loop ----------
+function frame(now) { updateChrome(now); demoTick(now); drawRover(now); drawGraph(); requestAnimationFrame(frame); }
+
+// ---------- driving + actions ----------
+const down = new Set(); let lastCmd = "";
+// D has two jobs: a quick tap toggles Demo mode, holding it turns right (as before). A D press only starts
+// turning after D_TAP_MS, so a tap never nudges the rover.
+const D_TAP_MS = 300; let dDownAt = 0, dTurn = false, dTimer = 0;
+function updateDrive() {
+  if (demo.on && down.size) stopDemo("manual");
+  const f = (down.has("w") || down.has("arrowup") ? 1 : 0) - (down.has("s") || down.has("arrowdown") ? 1 : 0);
+  const t = (down.has("a") || down.has("arrowleft") ? 1 : 0) - (down.has("d") || dTurn || down.has("arrowright") ? 1 : 0);
+  let L = SPEED * f - SPEED * 0.6 * t, R = SPEED * f + SPEED * 0.6 * t;
+  const k = Math.max(1, Math.abs(L) / 300, Math.abs(R) / 300); L /= k; R /= k;
+  const cmd = `drive ${L.toFixed(0)} ${R.toFixed(0)} ${L.toFixed(0)} ${R.toFixed(0)}`;      // fl fr rl rr
+  if (cmd !== lastCmd) { send(cmd); lastCmd = cmd; }
+}
+addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (["w", "a", "s", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) { e.preventDefault(); down.add(k); updateDrive(); }
+  else if (k === "d") {
+    e.preventDefault(); if (e.repeat || dDownAt) return;
+    dDownAt = performance.now();
+    dTimer = setTimeout(() => { if (dDownAt) { dTurn = true; updateDrive(); } }, D_TAP_MS);   // held: turn right
+  }
+  else if (k === " ") { e.preventDefault(); if (demo.on) stopDemo("manual"); down.clear(); updateDrive(); }
+  else if (e.repeat) return;
+  else if (k === "k") $("btnKill").click();
+  else if (k === "h") $("btnHog").click();
+  else if (k === "p") $("btnPrio").click();
+});
+addEventListener("keyup", (e) => {
+  const k = e.key.toLowerCase();
+  if (k === "d" && dDownAt) {
+    clearTimeout(dTimer);
+    const tap = !dTurn && performance.now() - dDownAt < D_TAP_MS;
+    dDownAt = 0; dTurn = false;
+    if (tap) { if (demo.on) stopDemo("toggle"); else startDemo(); }
+    else updateDrive();
+    return;
+  }
+  if (down.delete(k)) updateDrive();
+});
+addEventListener("blur", () => { clearTimeout(dTimer); dDownAt = 0; dTurn = false; down.clear(); if (!demo.on) updateDrive(); });                 // never leave the rover driving
+// touch pad (shown on touch screens): hold to drive, the square stops
+document.querySelectorAll("#pad button").forEach((b) => {
+  const k = b.dataset.k;
+  b.addEventListener("pointerdown", (e) => { e.preventDefault(); if (demo.on) stopDemo("manual"); if (k === " ") down.clear(); else down.add(k); updateDrive(); });
+  const up = () => { if (k !== " ") { down.delete(k); updateDrive(); } };
+  b.addEventListener("pointerup", up); b.addEventListener("pointerleave", up); b.addEventListener("pointercancel", up);
+});
+
+// These send real commands that rover_telemetry runs inside QNX: kill -9 of motor_svc, CPU hog processes, rover_ctl priority.
+$("btnKill").onclick = () => {
+  if (demo.on) stopDemo("manual");
+  if (!relayUp) return toast("QNX bridge is not connected: nothing to kill");
+  if (send("kill motor")) { killSentAt = performance.now(); $("btnKill").classList.add("pending"); }
+};
+$("btnHog").onclick = () => {
+  if (demo.on) stopDemo("manual");
+  if (!relayUp || !last) return toast("QNX bridge is not connected");
+  if (send(last.cpu.hogs > 0 ? "hog off" : "hog on")) { hogPending = performance.now(); $("btnHog").style.opacity = ".7"; }
+};
+$("btnPrio").onclick = () => {
+  if (demo.on) stopDemo("manual");
+  if (!relayUp || !last) return toast("QNX bridge is not connected");
+  send(`ctlprio ${last.cpu.ctl_prio <= last.cpu.hog_prio ? 50 : 10}`);
+};
+
+// ---------- demo kiosk mode ----------
+// Loops through 5 scripted scenarios by sending the same real QNX commands as the buttons
+// (drive, kill motor, hog on/off, ctlprio). Any manual control stops it and hands control back.
+const DEMO_STEPS = [
+  { ms: 5500, cls: "",     cap: "Steady drive · prio 50 · 10 ms loop",                 hi: [],
+    enter: () => { demoSend("hog off"); demoSend("ctlprio 50"); demoDrive(150, 150); } },
+  { ms: 6000, cls: "kill", cap: "Killing motor_svc mid-drive → auto-recovery",         hi: ["btnKill"],
+    enter: () => { demoDrive(150, 150); demoLog("kill motor"); send("kill motor"); killSentAt = performance.now(); $("btnKill").classList.add("pending"); } },
+  { ms: 6500, cls: "hog",  cap: "CPU hogs ON (prio 10) · prio 50 holds 10 ms",         hi: ["btnHog"],
+    enter: () => { demoDrive(110, 160); demoSend("hog on"); } },
+  { ms: 7000, cls: "low",  cap: "Loop dropped to prio 10 · real-time lost",            hi: ["btnHog", "btnPrio"],
+    enter: () => { demoDrive(110, 160); demoSend("hog on"); demoSend("ctlprio 10"); } },
+  { ms: 6000, cls: "",     cap: "Restored prio 50 · hogs OFF · back to 10 ms",         hi: [],
+    enter: () => { demoSend("ctlprio 50"); demoSend("hog off"); },
+    at: [[3500, () => demoDrive(0, 0)]] },                                  // brief stop / cool-down before the loop restarts
+];
+const demo = { on: false, step: -1, stepAt: 0, cycle: 0, late0: 0, cmds: [], drive: null, driveAt: 0, fired: new Set() };
+function demoLog(cmd) { demo.cmds.push({ t: Math.round(performance.now()), step: demo.step + 1, cmd }); if (demo.cmds.length > 200) demo.cmds.shift(); }
+function demoSend(cmd) { demoLog(cmd); send(cmd); }
+function demoDrive(l, r) { demo.drive = [l, r]; demo.driveAt = 0; }
+function demoEnter(i) {
+  demo.step = i; demo.stepAt = performance.now(); demo.fired = new Set();
+  if (i === 0) demo.cycle++;
+  demo.late0 = last && base ? last.ctl.late - base.late : 0;
+  const st = DEMO_STEPS[i];
+  $("demo").className = "panel " + st.cls; $("demoStep").textContent = `${i + 1}/5`; $("demoCap").textContent = st.cap;
+  for (const id of ["btnKill", "btnHog", "btnPrio"]) $(id).classList.toggle("demoHi", st.hi.includes(id));
+  st.enter();
+}
+function startDemo() {
+  if (demo.on) return;
+  if (!relayUp) return toast("QNX bridge is not connected: demo can't run");
+  demo.on = true; demo.step = -1; demo.cycle = 0; down.clear(); lastCmd = "";
+  document.body.classList.add("demo"); $("btnDemo").classList.add("on");
+  demoEnter(0);
+}
+// why: "toggle" (button / D) also stops the rover; "manual" leaves the user's own input in charge of driving
+function stopDemo(why) {
+  if (!demo.on) return;
+  demo.on = false; demo.drive = null;
+  document.body.classList.remove("demo"); $("btnDemo").classList.remove("on");
+  for (const id of ["btnKill", "btnHog", "btnPrio"]) $(id).classList.remove("demoHi");
+  if (last && last.cpu.hogs > 0) demoSend("hog off");
+  if (last && last.cpu.ctl_prio !== 50) demoSend("ctlprio 50");
+  if (why !== "manual" || down.size === 0) { demoSend("drive 0 0 0 0"); lastCmd = "drive 0 0 0 0"; }
+  else lastCmd = "";                                                         // let the user's key send its own drive command
+}
+function demoTick(now) {
+  if (!demo.on) return;
+  if (!relayUp || !last) { stopDemo("toggle"); toast("QNX bridge lost: demo stopped"); return; }
+  const st = DEMO_STEPS[demo.step], el = now - demo.stepAt;
+  if (el >= st.ms) return demoEnter((demo.step + 1) % DEMO_STEPS.length);
+  (st.at || []).forEach(([t, fn], k) => { if (el >= t && !demo.fired.has(k)) { demo.fired.add(k); fn(); } });
+  if (demo.drive && now - demo.driveAt > 1000) {                             // refresh the drive command every second
+    demo.driveAt = now; const [l, r] = demo.drive; demoSend(`drive ${l} ${r} ${l} ${r}`);
+  }
+  $("demoBar").firstElementChild.style.width = (100 * el / st.ms).toFixed(1) + "%";
+  // live numbers from QNX, so the caption's claim is backed by what the loop is doing right now
+  let live = "";
+  if (demo.step === 1 && last.recoveries && last.recoveries.length && now < backUntil + 2000) live = `back in ${ms1(last.recoveries[0].total_ms)} ms`;
+  else if (demo.step === 2 || demo.step === 3) { const late = base ? last.ctl.late - base.late - demo.late0 : 0; live = `${late} late ticks · ctl prio ${last.cpu.ctl_prio}`; }
+  else if (demo.step === 0 || demo.step === 4) live = `ctl prio ${last.cpu.ctl_prio}`;
+  $("demoLive").textContent = live;
+  // step 2 turns from red (killed) to green (recovered) with the stage flash
+  if (demo.step === 1) $("demo").className = "panel " + (stageState(now) === "back" || (recoveredAt > demo.stepAt) ? "back" : "kill");
+}
+$("btnDemo").onclick = () => { demo.on ? stopDemo("toggle") : startDemo(); $("btnDemo").blur(); };
+// Leaving the page mid-demo must not leave QNX with hogs on or the loop at prio 10.
+addEventListener("pagehide", () => { if (demo.on) stopDemo("toggle"); });
+if (new URLSearchParams(location.search).get("demo") === "1") {
+  const t0 = performance.now();
+  const waitUp = () => { if (relayUp && last) startDemo(); else if (performance.now() - t0 < 20000) setTimeout(waitUp, 200); };
+  waitUp();
+}
+
+connect();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

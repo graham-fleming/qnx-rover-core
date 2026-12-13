@@ -1,0 +1,8 @@
+{
+  "name": "rover-core-web-tests",
+  "private": true,
+  "type": "module",
+  "description": "Headless-Chrome checks for the Rover Core live view. Needs the VM running (rover-start.sh), web/relay.mjs on :8090 and google-chrome.",
+  "scripts": { "test": "node drive-and-kill.mjs && node hogs.mjs && node layout.mjs && node demo-kiosk.mjs" },
+  "devDependencies": { "puppeteer-core": "^23.0.0" }
+}
