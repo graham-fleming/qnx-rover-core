@@ -283,7 +283,7 @@ function drawRover(now) {
   for (let i = 0; i < 4; i++) {
     const w = alive ? last.wheels[i] : { rpm: 0, ticks: 0 };
     const x = cx + pos[i][0] * wx, y = cy + pos[i][1] * wy;
-    if (st !== "dead") wheelPhase[i] = (wheelPhase[i] + w.rpm / 60 * dt * 46) % 14;
+    if (st !== "dead") wheelPhase[i] = (((wheelPhase[i] - w.rpm / 60 * dt * 46) % 14) + 14) % 14;
     rr(rx, x - ww / 2, y - wh / 2, ww, wh, 5); rx.fillStyle = st === "dead" ? "#5a1512" : "#0a0d11"; rx.fill();
     rx.save(); rr(rx, x - ww / 2, y - wh / 2, ww, wh, 5); rx.clip();
     rx.strokeStyle = st === "dead" ? "#ef4b43" : Math.abs(w.rpm) < 2 ? "#303842" : w.rpm > 0 ? "#4aa3ff" : "#f0a030"; rx.lineWidth = 3;
