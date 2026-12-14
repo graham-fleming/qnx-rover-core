@@ -5,7 +5,7 @@
 
 Rover Core is a small fault-tolerant rover control stack for **QNX 8.0**. A resource manager simulates four drive motors, a 10 ms real-time control loop keeps each wheel on target, and a watchdog brings the motor service back within milliseconds after a `kill -9`, with its state intact. A telemetry bridge streams it all to a live web view you can drive with the keyboard.
 
-Entry for the [QNX Global Hackathon 2026](https://qnx.devpost.com/), Robotics & Medical category. Demo video: _(YouTube link added at submission)_
+Entry for the [QNX Global Hackathon 2026](https://qnx.devpost.com/), Robotics & Medical category. Demo video: [watch on YouTube](https://www.youtube.com/watch?v=EWiNX7jpJNc)
 
 ## What it shows
 
